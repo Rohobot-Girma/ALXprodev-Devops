@@ -1,43 +1,37 @@
 #!/bin/bash
+# batchProcessing-0x02
+# Fetch data for multiple Pokémon with retry logic and error handling
 
-# List of Pokémon to fetch
 POKEMONS=("bulbasaur" "ivysaur" "venusaur" "charmander" "charmeleon")
+API_BASE="https://pokeapi.co/api/v2/pokemon"
+OUTPUT_DIR="pokemon_data"
+ERROR_LOG="errors.txt"
 
-# Create output directory if it doesn't exist
-mkdir -p pokemon_data
+mkdir -p "$OUTPUT_DIR"
+: > "$ERROR_LOG"  # Clear old error log
 
-# Max number of retries
-MAX_RETRIES=3
+for pokemon in "${POKEMONS[@]}"; do
+    echo "Fetching data for $pokemon..."
 
-# Loop through each Pokémon
-for name in "${POKEMONS[@]}"; do
-	  echo "Fetching data for $name..."
+    attempt=1
+    success=false
 
-	    # Initialize attempt counter and success flag
-	      attempt=1
-	        success=false
+    while [ $attempt -le 3 ]; do
+        if curl -s -f "$API_BASE/$pokemon" -o "$OUTPUT_DIR/$pokemon.json"; then
+            echo "Saved data to $OUTPUT_DIR/$pokemon.json ✅"
+            success=true
+            break
+        else
+            echo "Attempt $attempt failed for $pokemon. Retrying..."
+            ((attempt++))
+            sleep 2
+        fi
+    done
 
-		  # Retry loop
-		    while [ $attempt -le $MAX_RETRIES ]; do
-			        # Try to fetch data
-				    if curl -s -f "https://pokeapi.co/api/v2/pokemon/$name" -o "pokemon_data/${name}.json"; then
-					          echo "Saved data to pokemon_data/${name}.json ✅"
-						        success=true
-							      break
-							          else
-									        echo "Attempt $attempt failed for $name..."
-										      ((attempt++))
-										            sleep 1  # wait before retrying
-											        fi
-												  done
+    if [ "$success" = false ]; then
+        echo "[$(date)] Failed to fetch data for $pokemon after 3 attempts" >> "$ERROR_LOG"
+        echo "Skipped $pokemon ❌"
+    fi
 
-												    # If not successful after all retries, log the error
-												      if [ "$success" = false ]; then
-													          echo "[$(date)] Failed to fetch data for $name after $MAX_RETRIES attempts" >> errors.txt
-														      echo "Error fetching data for $name ❌"
-														        fi
-
-															  # Sleep to avoid API rate limits
-															    sleep 1
-														    done
-														    
+    sleep 2  # General delay to avoid rate limiting
+done

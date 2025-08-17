@@ -1,63 +1,39 @@
 #!/bin/bash
+# batchProcessing-0x04
+# Parallel fetching of Pokémon data with process management (jobs, kill, wait)
 
-# List of Pokémon to fetch
 POKEMONS=("bulbasaur" "ivysaur" "venusaur" "charmander" "charmeleon")
-mkdir -p pokemon_data
-MAX_RETRIES=3
-TIMEOUT=10  # Seconds per request
+API_BASE="https://pokeapi.co/api/v2/pokemon"
+OUTPUT_DIR="pokemon_data_parallel"
+ERROR_LOG="errors_parallel.txt"
 
-# Function to fetch one Pokémon with retries and timeout
+mkdir -p "$OUTPUT_DIR"
+: > "$ERROR_LOG"  # Clear error log
+
 fetch_pokemon() {
-	  local name=$1
-	    local attempt=1
-	      local success=false
+    local pokemon=$1
+    echo "Fetching data for $pokemon..."
+    if curl -s -f "$API_BASE/$pokemon" -o "$OUTPUT_DIR/$pokemon.json"; then
+        echo "Saved data to $OUTPUT_DIR/$pokemon.json ✅"
+    else
+        echo "[$(date)] Failed to fetch data for $pokemon ❌" >> "$ERROR_LOG"
+    fi
+}
 
-	        while [ $attempt -le $MAX_RETRIES ]; do
-			    (
-			          curl -s -f "https://pokeapi.co/api/v2/pokemon/$name" -o "pokemon_data/${name}.json"
-				      ) &
+# Launch all in background
+for pokemon in "${POKEMONS[@]}"; do
+    fetch_pokemon "$pokemon" &
+done
 
-				          pid=$!
-					      SECONDS=0
+# Show running jobs for monitoring
+jobs
 
-					          # Monitor the curl process
-						      while kill -0 $pid 2>/dev/null; do
-							            if [ $SECONDS -ge $TIMEOUT ]; then
-									            kill -9 $pid 2>/dev/null
-										            echo "[$name] Timed out and killed on attempt $attempt"
-											            break
-												          fi
-													        sleep 1
-														    done
+# Wait for all background jobs and clean up failed ones
+for job in $(jobs -p); do
+    if ! wait "$job"; then
+        echo "Job $job failed. Killing..."
+        kill "$job" 2>/dev/null
+    fi
+done
 
-														        wait $pid
-															    exit_code=$?
-
-															        if [ $exit_code -eq 0 ]; then
-																	      echo "[$name] Fetched and saved ✅"
-																	            success=true
-																		          break
-																			      else
-																				            echo "[$name] Attempt $attempt failed (exit $exit_code)..."
-																					          ((attempt++))
-																						        sleep 1
-																							    fi
-																							      done
-
-																							        if [ "$success" = false ]; then
-																									    echo "[$(date)] Failed to fetch $name after $MAX_RETRIES attempts" >> errors.txt
-																									        echo "[$name] Failed ❌"
-																										  fi
-																									  }
-
-																								  # Launch all fetches in parallel
-																								  for name in "${POKEMONS[@]}"; do
-																									    fetch_pokemon "$name" &
-																								    done
-
-																								    # Wait for all background jobs
-																								    wait
-
-																								    echo ""
-																								    echo "✅ All fetch operations completed."
-
+echo "All downloads completed!"
